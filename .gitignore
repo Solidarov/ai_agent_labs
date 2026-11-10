@@ -223,3 +223,6 @@ __marimo__/
 
 # PDF files
 *.pdf
+
+# vscode settings
+.vscode
