@@ -50,6 +50,9 @@ REFUSAL = "У наданих документах немає інформаці�
 # see step6_filter_refusal.py and results/step6_filter_refusal.md.
 SCORE_THRESHOLD = 0.794
 
+# Collection the threshold was calibrated on (800-char chunks); used by the chat.
+DEFAULT_COLLECTION = "docs_800"
+
 # Lazily created singletons (importing this module stays cheap).
 _embedder = None
 _llm_client = None
@@ -331,15 +334,25 @@ def generate(user_text, max_attempts=3, base_delay=15):
 
 
 def answer(question, k=3, collection_name="docs", source=None,
-           threshold=SCORE_THRESHOLD):
+           threshold=SCORE_THRESHOLD, method="vector"):
     """Retrieve context for the question and ask the LLM. Returns (text, hits).
 
-    Safeguard 1: if nothing is found or the best score is below threshold,
-    return REFUSAL without calling the LLM (threshold=None disables this).
+    method -- "vector" (search) or "hybrid" (search_hybrid: vector + BM25, RRF).
+    Safeguard 1: if nothing is found or the best cosine similarity is below
+    threshold, return REFUSAL without calling the LLM (threshold=None disables
+    this). For "hybrid" the RRF score is not comparable with cosine similarity,
+    so the best "vector_score" among the hits is compared instead.
     Safeguard 2: SYSTEM tells the LLM to refuse if the context has no answer.
+    Each call is a single stateless LLM request: no conversation history is sent.
     """
-    hits = search(question, k=k, collection_name=collection_name, source=source)
-    if not hits or (threshold is not None and hits[0]["score"] < threshold):
+    if method == "vector":
+        hits = search(question, k=k, collection_name=collection_name, source=source)
+    elif method == "hybrid":
+        hits = search_hybrid(question, k=k, collection_name=collection_name,
+                             source=source)
+    else:
+        raise ValueError(f"unknown method: {method!r} (expected 'vector' or 'hybrid')")
+    if not hits or (threshold is not None and best_similarity(hits) < threshold):
         return REFUSAL, hits
     context = "\n\n".join(
         f"[{i}] (джерело: {h['source']})\n{h['text']}"
@@ -347,3 +360,12 @@ def answer(question, k=3, collection_name="docs", source=None,
     )
     user_text = f"Контекст:\n{context}\n\nЗапитання: {question}"
     return generate(user_text), hits
+
+
+def best_similarity(hits):
+    """Best cosine similarity among hits of search() or search_hybrid() (None if empty)."""
+    if not hits:
+        return None
+    if "vector_score" in hits[0]:
+        return max(h["vector_score"] for h in hits)
+    return hits[0]["score"]
