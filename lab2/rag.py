@@ -10,9 +10,11 @@ The system works in two phases:
 """
 
 import os
+import re
 import time
 
 import chromadb
+import numpy as np
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors as genai_errors
@@ -53,6 +55,7 @@ _embedder = None
 _llm_client = None
 _chroma_client = None
 _collections = {}
+_bm25_indexes = {}
 
 
 # ---------- Phase 1: indexing ----------
@@ -131,7 +134,19 @@ def search(question, k=3, collection_name="docs", source=None):
     chunks of that file (metadata filter). If the filter matches fewer than k
     chunks, fewer hits are returned; an unknown file name gives [].
     """
-    q_emb = get_embedder().encode(QUERY_PREFIX + question, normalize_embeddings=True)
+    hits = _vector_hits(_embed_query(question), k, collection_name, source)
+    for h in hits:
+        del h["id"]  # keep the original search() hit format unchanged
+    return hits
+
+
+def _embed_query(question):
+    """Normalized e5 query embedding (numpy vector)."""
+    return get_embedder().encode(QUERY_PREFIX + question, normalize_embeddings=True)
+
+
+def _vector_hits(q_emb, k, collection_name, source=None):
+    """Vector top-k for an already encoded query (used by search and search_hybrid)."""
     kwargs = {"query_embeddings": [q_emb.tolist()], "n_results": k}
     if source is not None:
         kwargs["where"] = {"source": source}
@@ -139,12 +154,147 @@ def search(question, k=3, collection_name="docs", source=None):
     if not res["ids"] or not res["ids"][0]:
         return []
     hits = []
-    for doc, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0]):
+    for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0],
+                                    res["metadatas"][0], res["distances"][0]):
         hits.append({
             "text": doc,
             "source": meta["source"],
             "chunk": meta["chunk"],
             "score": 1 - dist,
+            "id": cid,
+        })
+    return hits
+
+
+# ---------- Lexical search (BM25) and hybrid search (RRF) ----------
+
+def tokenize(text):
+    """Lowercase word tokens (letters, digits, underscore)."""
+    return re.findall(r"\w+", text.lower())
+
+
+def tokenize_stem(text, n=5):
+    """tokenize() + crude stemming: every token is cut to its first n characters.
+
+    Ukrainian is highly inflected ("білок" / "білка" / "білки"), and BM25 compares
+    words literally; truncating endings makes such forms equal ("біло", "білк"...).
+    """
+    return [t[:n] for t in tokenize(text)]
+
+
+def _tokenizer(stem):
+    return tokenize if stem is None else (lambda text: tokenize_stem(text, n=stem))
+
+
+def get_bm25_index(collection_name="docs", stem=None):
+    """BM25Okapi index over all chunks of a Chroma collection (cached).
+
+    stem -- None for plain tokenize(), or n for tokenize_stem(text, n).
+    Returns dict: ids, texts, metadatas (sorted by id) and bm25.
+    """
+    key = (collection_name, stem)
+    if key not in _bm25_indexes:
+        from rank_bm25 import BM25Okapi
+
+        data = get_collection(collection_name).get(include=["documents", "metadatas"])
+        order = sorted(range(len(data["ids"])), key=lambda i: data["ids"][i])
+        ids = [data["ids"][i] for i in order]
+        texts = [data["documents"][i] for i in order]
+        metas = [data["metadatas"][i] for i in order]
+        tok = _tokenizer(stem)
+        _bm25_indexes[key] = {
+            "ids": ids,
+            "texts": texts,
+            "metadatas": metas,
+            "bm25": BM25Okapi([tok(t) for t in texts]),
+        }
+    return _bm25_indexes[key]
+
+
+def search_bm25(question, k=3, collection_name="docs", source=None, stem=None):
+    """Return the top-k chunks by BM25 score, in the same format as search().
+
+    "score" is the BM25 score. Chunks with score <= 0 (no common terms with the
+    question) are dropped, so fewer than k hits may be returned. source restricts
+    the result to chunks of that file (IDF is still computed over the whole
+    collection). stem -- None (exact words) or n (compare first n letters).
+    """
+    index = get_bm25_index(collection_name, stem)
+    scores = index["bm25"].get_scores(_tokenizer(stem)(question))
+    order = sorted(range(len(scores)), key=lambda i: (-scores[i], index["ids"][i]))
+    hits = []
+    for i in order:
+        if scores[i] <= 0 or len(hits) == k:
+            break
+        meta = index["metadatas"][i]
+        if source is not None and meta["source"] != source:
+            continue
+        hits.append({
+            "text": index["texts"][i],
+            "source": meta["source"],
+            "chunk": meta["chunk"],
+            "score": float(scores[i]),
+            "id": index["ids"][i],
+        })
+    return hits
+
+
+def rrf(rank_lists, k=60):
+    """Reciprocal Rank Fusion of several ranked lists of chunk ids.
+
+    score(id) = sum over lists of 1 / (k + position), position is 1-based.
+    Returns a list of (id, score) sorted by descending score (ties: by id).
+    """
+    scores = {}
+    for ranking in rank_lists:
+        for position, doc_id in enumerate(ranking, 1):
+            scores[doc_id] = scores.get(doc_id, 0.0) + 1 / (k + position)
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def search_hybrid(question, k=3, collection_name="docs", source=None, stem=None,
+                  candidates=20):
+    """Hybrid search: top-`candidates` of vector search and of BM25 fused by RRF.
+
+    Returns top-k hits in the search() format, where "score" is the RRF score
+    (NOT comparable with cosine similarity), plus:
+      "vector_score" -- cosine similarity of the chunk to the question (computed
+                        for every returned chunk, also if it came only from BM25;
+                        use the best vector_score for the refusal threshold),
+      "ranks"        -- {"vector": r or None, "bm25": r or None} positions in the
+                        candidate lists (1-based).
+    """
+    q_emb = _embed_query(question)
+    vec_hits = _vector_hits(q_emb, candidates, collection_name, source)
+    bm25_hits = search_bm25(question, k=candidates, collection_name=collection_name,
+                            source=source, stem=stem)
+    vec_ids = [h["id"] for h in vec_hits]
+    bm25_ids = [h["id"] for h in bm25_hits]
+    fused = rrf([vec_ids, bm25_ids])[:k]
+
+    by_id = {h["id"]: h for h in bm25_hits}
+    by_id.update({h["id"]: h for h in vec_hits})
+    vec_score = {h["id"]: h["score"] for h in vec_hits}
+    missing = [cid for cid, _ in fused if cid not in vec_score]
+    if missing:
+        got = get_collection(collection_name).get(ids=missing, include=["embeddings"])
+        for cid, emb in zip(got["ids"], got["embeddings"]):
+            vec_score[cid] = float(np.dot(np.asarray(emb), q_emb))
+
+    hits = []
+    for cid, score in fused:
+        h = by_id[cid]
+        hits.append({
+            "text": h["text"],
+            "source": h["source"],
+            "chunk": h["chunk"],
+            "score": score,
+            "id": cid,
+            "vector_score": vec_score[cid],
+            "ranks": {
+                "vector": vec_ids.index(cid) + 1 if cid in vec_ids else None,
+                "bm25": bm25_ids.index(cid) + 1 if cid in bm25_ids else None,
+            },
         })
     return hits
 
