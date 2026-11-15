@@ -1,0 +1,127 @@
+{
+  "rows": [
+    {
+      "kind": "off-topic",
+      "id": null,
+      "question": "Яка відстань від Землі до Марса?",
+      "source_filter": null,
+      "threshold": 0.794,
+      "path": "поріг",
+      "score": 0.7813865542411804,
+      "answer": "У наданих документах немає інформації.",
+      "refused": true,
+      "sources": [
+        "07_mediterranean_diet.txt#0",
+        "06_balanced_diet.txt#1",
+        "03_carbohydrates.txt#4"
+      ],
+      "phrase_in_answer": null
+    },
+    {
+      "kind": "off-topic",
+      "id": null,
+      "question": "Як оголосити змінну в мові програмування Python?",
+      "source_filter": null,
+      "threshold": 0.794,
+      "path": "поріг",
+      "score": 0.7893009781837463,
+      "answer": "У наданих документах немає інформації.",
+      "refused": true,
+      "sources": [
+        "01_proteins.txt#6",
+        "01_proteins.txt#4",
+        "03_carbohydrates.txt#10"
+      ],
+      "phrase_in_answer": null
+    },
+    {
+      "kind": "near-topic",
+      "id": null,
+      "question": "Що таке кетогенна дієта і як вона впливає на схуднення?",
+      "source_filter": null,
+      "threshold": null,
+      "path": "LLM",
+      "score": 0.8502207398414612,
+      "answer": "У наданих документах немає інформації.",
+      "refused": true,
+      "sources": [
+        "04_vitamins.txt#5",
+        "05_fiber.txt#4",
+        "06_balanced_diet.txt#7"
+      ],
+      "phrase_in_answer": null,
+      "gate_default": false
+    },
+    {
+      "kind": "near-topic",
+      "id": null,
+      "question": "Скільки кофеїну на день безпечно вживати дорослій людині?",
+      "source_filter": null,
+      "threshold": null,
+      "path": "LLM",
+      "score": 0.852996826171875,
+      "answer": "У наданих документах немає інформації.",
+      "refused": true,
+      "sources": [
+        "06_balanced_diet.txt#1",
+        "06_balanced_diet.txt#5",
+        "06_balanced_diet.txt#9"
+      ],
+      "phrase_in_answer": null,
+      "gate_default": false
+    },
+    {
+      "kind": "in-corpus",
+      "id": "q06",
+      "question": "Скільки чистої води слід випивати щодня відносно маси тіла?",
+      "source_filter": null,
+      "threshold": 0.794,
+      "path": "LLM",
+      "score": 0.8753533363342285,
+      "answer": "Добова потреба чистої питної води становить 3–4 % від ваги тіла за добу [1].",
+      "refused": false,
+      "sources": [
+        "06_balanced_diet.txt#9",
+        "06_balanced_diet.txt#5",
+        "01_proteins.txt#8"
+      ],
+      "phrase_in_answer": true
+    },
+    {
+      "kind": "in-corpus",
+      "id": "q12",
+      "question": "Хто у 1911 році виділив тіамін і показав його ефективність у лікуванні бері-бері?",
+      "source_filter": null,
+      "threshold": 0.794,
+      "path": "LLM",
+      "score": 0.8963654041290283,
+      "answer": "У 1911 році тіамін (вітамін B1) виділив польський вчений Казимир Функ, він же показав його ефективність у лікуванні бері-бері [1].",
+      "refused": false,
+      "sources": [
+        "04_vitamins.txt#9",
+        "04_vitamins.txt#7",
+        "04_vitamins.txt#8"
+      ],
+      "phrase_in_answer": true
+    },
+    {
+      "kind": "filtered",
+      "id": "q16",
+      "question": "Яка найменша добова кількість білка підтримує баланс між його руйнуванням і утворенням в організмі?",
+      "source_filter": "06_balanced_diet.txt",
+      "threshold": 0.794,
+      "path": "LLM",
+      "score": 0.8753786683082581,
+      "answer": "Найменша кількість білка в добовому раціоні, яка забезпечує рівновагу розпаду-синтезу (руйнування та утворення) білка — це 35 грамів білка на добу, або 0,5 г/кг маси тіла на добу [1].",
+      "refused": false,
+      "sources": [
+        "06_balanced_diet.txt#12",
+        "06_balanced_diet.txt#13",
+        "06_balanced_diet.txt#9"
+      ],
+      "phrase_in_answer": true
+    }
+  ],
+  "llm_calls": 5,
+  "date": "2026-11-15 20:42"
+}
