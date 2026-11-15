@@ -1,4 +1,4 @@
-"""Evaluation test set for lab 2 ("Основи здорового харчування").
+"""Evaluation test set for the "Основи здорового харчування" corpus.
 
 Each item in TESTS is a dict:
     id       -- "q01" ... "q20"
@@ -16,8 +16,8 @@ Hit criterion: a search is a hit if contains_phrase(chunk_text, phrase) is
 True for at least one of the top-k retrieved chunks. Recall@k is the share of
 questions with a hit; MRR uses the rank of the first chunk containing the phrase.
 
-BASE_TESTS (first 10) is the Sufficient-level set: mixed types, every file
-covered at least once. The full TESTS list is the extended set.
+BASE_TESTS (first 10) is the base set: mixed types, every file covered at
+least once. The full TESTS list is the extended set.
 
 IN_CORPUS_QUESTIONS / OFF_TOPIC_QUESTIONS / NEAR_TOPIC_QUESTIONS are used for
 calibrating the refusal threshold (NEAR_TOPIC: on nutrition, but the corpus

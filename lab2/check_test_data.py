@@ -1,4 +1,4 @@
-"""Validate the evaluation test set (step 4) and write results/step4_test_set.md.
+"""Validate the evaluation test set and write results/test_set.md.
 
 For every item in test_data.TESTS it checks:
   * the key phrase occurs in the expected source file;
@@ -26,7 +26,7 @@ from test_data import (BASE_TESTS, IN_CORPUS_QUESTIONS, NEAR_TOPIC_QUESTIONS,  #
 from rag import split_text  # noqa: E402  (cheap: rag loads models lazily)
 
 DOCS_DIR = os.path.join(LAB_DIR, "docs")
-RESULTS_PATH = os.path.join(LAB_DIR, "results", "step4_test_set.md")
+RESULTS_PATH = os.path.join(LAB_DIR, "results", "test_set.md")
 CHUNK_CONFIGS = [(300, 45), (600, 100), (800, 120)]
 
 
@@ -130,15 +130,15 @@ def main():
               f"exact {recall(exact):.2f}")
 
     # ---------- markdown report ----------
-    md = ["# Крок 4. Тестовий набір для оцінювання пошуку", "",
+    md = ["# Тестовий набір для оцінювання пошуку", "",
           "Критерій влучання (hit): пошук вважається влучним, якщо ключова фраза "
           "міститься (`contains_phrase`: без урахування регістру, з нормалізацією "
           "пробілів) хоча б в одному з top-k знайдених чанків. "
           "Recall@k — частка запитань із влучанням; MRR — середнє 1/rank "
           "першого чанка з фразою.", "",
-          "Перші 10 запитань (q01–q10) — базовий набір `BASE_TESTS` (достатній "
-          "рівень); усі 20 — розширений набір (високий рівень): `paraphrase` — "
-          "запитання своїми словами, `exact` — з точними назвами/числами/термінами.",
+          "Перші 10 запитань (q01–q10) — базовий набір `BASE_TESTS`; усі 20 — "
+          "розширений набір: `paraphrase` — запитання своїми словами, `exact` — "
+          "з точними назвами/числами/термінами.",
           "",
           "Колонки: `occ` — кількість входжень фрази в усьому корпусі; "
           "`@300/@600/@800` — індекси чанків очікуваного файлу, що повністю "

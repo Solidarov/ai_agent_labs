@@ -1,8 +1,9 @@
-"""Step 3 (medium level): index the corpus and answer questions with RAG.
+"""Index the corpus (600/100 chunks, collection "docs") and answer a fixed
+set of questions with RAG (calls the Gemini LLM once per question).
 
 Run from the repo root or from lab2/:
-    .venv/bin/python lab2/step3_demo.py
-Results are saved to lab2/results/step3_qa.md.
+    .venv/bin/python lab2/demo_qa.py
+Results are saved to lab2/results/qa_demo.md.
 """
 
 import os
@@ -17,7 +18,7 @@ CHUNK_SIZE = 600
 OVERLAP = 100
 K = 3
 COLLECTION = "docs"
-RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "step3_qa.md")
+RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "qa_demo.md")
 
 # (question, file where the answer is expected)
 QUESTIONS = [
@@ -43,12 +44,12 @@ def excerpt(text, n=150):
 
 
 def main():
-    # a. split_text self-check
+    # split_text self-check
     n_test = len(rag.split_text("a" * 10000, 500, 100))
     assert n_test == 25, n_test
     print(f"Самоперевірка split_text: {n_test} чанків (очікується 25)")
 
-    # b. indexing (upsert, so re-running does not duplicate)
+    # indexing (upsert, so re-running does not duplicate)
     total = rag.build_index(
         chunk_size=CHUNK_SIZE, overlap=OVERLAP, collection_name=COLLECTION
     )
@@ -56,7 +57,7 @@ def main():
     assert count == total, (count, total)
     print(f"Чанків у колекції '{COLLECTION}': {count}")
 
-    # c-d. questions
+    # questions
     results = []
     for question, expected in QUESTIONS:
         text, hits = rag.answer(question, k=K, collection_name=COLLECTION)
@@ -70,10 +71,10 @@ def main():
             )
         results.append((question, expected, text, hits))
 
-    # e. save markdown report
+    # save markdown report
     os.makedirs(os.path.dirname(RESULTS_PATH), exist_ok=True)
     lines = [
-        "# Крок 3. Базова RAG-система: результати",
+        "# Базова RAG-система: відповіді на запитання",
         "",
         f"- Дата: {datetime.now():%Y-%m-%d %H:%M}",
         f"- LLM: `{rag.MODEL}`",

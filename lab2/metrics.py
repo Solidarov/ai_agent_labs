@@ -1,4 +1,4 @@
-"""Retrieval evaluation helpers for lab 2.
+"""Retrieval evaluation helpers.
 
 Every function takes a search function `search_fn(question, k)` that returns a
 list of hits (dicts with at least "text"; "source" is used if present), so the

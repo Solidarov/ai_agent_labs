@@ -4,8 +4,8 @@ A `while True` loop reads the user's question, retrieves relevant chunks from
 the Chroma collection, asks the Gemini LLM to answer only from them (one
 stateless call per question, see rag.answer) and prints the answer followed by
 the list of used sources. Questions whose best chunk is below the similarity
-threshold are refused without calling the LLM. The rich-based layout (header
-panel, history re-render, spinner, /info panel) follows the lab 1 chat.
+threshold are refused without calling the LLM. The interface is built with
+rich: header panel, history re-render, spinner and an /info panel.
 """
 
 import os
@@ -123,8 +123,8 @@ def render_item(sender, msg):
 def render_history(history, shown):
     """Re-render the conversation; returns the number of rendered items.
 
-    In a terminal the screen is cleared and the whole history is printed again
-    (like the lab 1 chat); otherwise only items not printed yet are added.
+    In a terminal the screen is cleared and the whole history is printed again;
+    otherwise only items not printed yet are added.
     """
     if sys.stdout.isatty():
         clear_screen()

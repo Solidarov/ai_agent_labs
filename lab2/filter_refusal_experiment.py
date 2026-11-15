@@ -1,20 +1,21 @@
-"""Step 6: metadata filter by file name and refusal for unanswerable questions.
+"""Metadata filter by file name and refusal for unanswerable questions.
 
-Part A -- calibrate the similarity threshold (no LLM): best score of the top
-          chunk for in-corpus, off-topic and near-topic questions.
-Part B -- metadata filter demo (no LLM): search with / without source=<file>.
-Part C -- end-to-end refusal check through rag.answer (calls Gemini, <= 5 calls).
+Threshold calibration -- best score of the top chunk for in-corpus, off-topic
+                         and near-topic questions (no LLM).
+Metadata filter       -- search with / without source=<file> (no LLM).
+End-to-end refusal    -- refusal check through rag.answer (calls Gemini,
+                         <= 5 calls).
 
-The working collection is "docs_800" (best in step 5); "docs" (600/100) is
-reported for comparison in Part A only.
+The working collection is "docs_800"; "docs" (600/100) is reported for
+comparison in the threshold calibration only.
 
 Run from the repo root or from lab2/:
-    .venv/bin/python lab2/step6_filter_refusal.py            # all parts
-    .venv/bin/python lab2/step6_filter_refusal.py --no-llm   # skip Part C
-A full run saves the raw Part C (LLM) results to
-lab2/results/step6_llm_results.json; with --no-llm they are reused from there,
-so the report stays complete without new LLM calls.
-The report is saved to lab2/results/step6_filter_refusal.md.
+    .venv/bin/python lab2/filter_refusal_experiment.py            # everything
+    .venv/bin/python lab2/filter_refusal_experiment.py --no-llm   # no LLM calls
+A full run saves the raw end-to-end (LLM) results to
+lab2/results/refusal_llm_results.json; with --no-llm they are reused from
+there, so the report stays complete without new LLM calls.
+The report is saved to lab2/results/filter_refusal.md.
 """
 
 import argparse
@@ -39,9 +40,9 @@ from test_data import (  # noqa: E402
 COLLECTION = "docs_800"
 COMPARE = "docs"
 K = 3
-K_RANK = 10  # Part B: rank of the key phrase is also reported within top-10
-RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "step6_filter_refusal.md")
-PART_C_PATH = os.path.join(rag.LAB_DIR, "results", "step6_llm_results.json")
+K_RANK = 10  # metadata filter: rank of the key phrase is also reported within top-10
+RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "filter_refusal.md")
+LLM_RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "refusal_llm_results.json")
 BY_ID = {t["id"]: t for t in TESTS}
 
 # In-corpus group: IN_CORPUS_QUESTIONS plus all TESTS questions (deduplicated).
@@ -63,9 +64,9 @@ def stats(scores):
     return min(scores), max(scores), sum(scores) / len(scores)
 
 
-# ---------- Part A: threshold calibration ----------
+# ---------- Threshold calibration ----------
 
-def part_a():
+def calibrate_threshold():
     scores = {}  # (group, question) -> {collection: score}
     for coll in (COLLECTION, COMPARE):
         print(f"\n--- Калібрування: {coll} (score, запитання) ---")
@@ -104,7 +105,7 @@ def part_a():
             "overlap": overlap, "in_min": in_min, "off_max": off_max, "gate": gate}
 
 
-# ---------- Part B: metadata filter ----------
+# ---------- Metadata filter ----------
 
 FILTER_CASES = [  # (test id, source filter, note)
     ("q16", None, "без фільтра"),
@@ -118,7 +119,7 @@ FILTER_CASES = [  # (test id, source filter, note)
 ]
 
 
-def part_b():
+def metadata_filter():
     rows = []
     print(f"\n--- Фільтр за метаданими ({COLLECTION}, top-{K}) ---")
     for tid, src, note in FILTER_CASES:
@@ -150,7 +151,7 @@ def part_b():
     return {"rows": rows, "oracle": oracle}
 
 
-# ---------- Part C: end-to-end refusal (LLM) ----------
+# ---------- End-to-end refusal (LLM) ----------
 
 _DASHES = re.compile(r"[\u2010-\u2015\-]")
 _NONWORD = re.compile(r"[^\w%]+")
@@ -165,7 +166,7 @@ def is_refusal(text):
     return norm("немає інформації") in norm(text)
 
 
-PART_C_CASES = [  # (kind, question, test id or None, source filter, threshold)
+LLM_CASES = [  # (kind, question, test id or None, source filter, threshold)
     ("off-topic", OFF_TOPIC_QUESTIONS[0], None, None, "default"),
     ("off-topic", OFF_TOPIC_QUESTIONS[1], None, None, "default"),
     ("near-topic", NEAR_TOPIC_QUESTIONS[0], None, None, None),
@@ -176,7 +177,7 @@ PART_C_CASES = [  # (kind, question, test id or None, source filter, threshold)
 ]
 
 
-def part_c():
+def refusal_with_llm():
     calls = {"n": 0}
     original = rag.generate
 
@@ -187,7 +188,7 @@ def part_c():
     rag.generate = counting_generate
     rows = []
     try:
-        for kind, q, tid, src, thr in PART_C_CASES:
+        for kind, q, tid, src, thr in LLM_CASES:
             threshold = rag.SCORE_THRESHOLD if thr == "default" else thr
             before = calls["n"]
             text, hits = rag.answer(q, k=K, collection_name=COLLECTION,
@@ -209,24 +210,24 @@ def part_c():
                   f"{best:.3f}, відмова: {row['refused']}\n  {text.strip()}")
     finally:
         rag.generate = original
-    print(f"\nВикликів LLM у частині C: {calls['n']}")
+    print(f"\nВикликів LLM: {calls['n']}")
     return {"rows": rows, "llm_calls": calls["n"],
             "date": f"{datetime.now():%Y-%m-%d %H:%M}"}
 
 
-def load_previous_part_c():
-    """Return the saved Part C results of the last full run, or None."""
-    if not os.path.exists(PART_C_PATH):
+def load_llm_results():
+    """Return the saved end-to-end (LLM) results of the last full run, or None."""
+    if not os.path.exists(LLM_RESULTS_PATH):
         return None
-    with open(PART_C_PATH, encoding="utf-8") as f:
+    with open(LLM_RESULTS_PATH, encoding="utf-8") as f:
         return json.load(f)
 
 
-def save_part_c(c):
-    os.makedirs(os.path.dirname(PART_C_PATH), exist_ok=True)
-    with open(PART_C_PATH, "w", encoding="utf-8") as f:
+def save_llm_results(c):
+    os.makedirs(os.path.dirname(LLM_RESULTS_PATH), exist_ok=True)
+    with open(LLM_RESULTS_PATH, "w", encoding="utf-8") as f:
         json.dump(c, f, ensure_ascii=False, indent=2)
-    print(f"Результати частини C збережено: {PART_C_PATH}")
+    print(f"Результати перевірки з LLM збережено: {LLM_RESULTS_PATH}")
 
 
 # ---------- Report ----------
@@ -239,80 +240,25 @@ def md_cell(s):
     return s.replace("|", "\\|").replace("\n", " ")
 
 
-def conclusion(a, b, c):
-    st = a["stats"]
-    thr = a["threshold"]
-    in_s, off_s, near_s = (st[(COLLECTION, g)] for g in ("in-corpus", "off-topic", "near-topic"))
-    gin, goff, gnear = (a["gate"][(COLLECTION, g)] for g in ("in-corpus", "off-topic", "near-topic"))
-    b16 = {(r["id"], r["source"]): r for r in b["rows"]}
-    plain3, oracle3 = b["oracle"][(COLLECTION, K)]
-    plain5, oracle5 = b["oracle"][(COLLECTION, 5)]
-
-    def rk(tid, src, key="rank10"):
-        r = b16[(tid, src)][key]
-        return f"r{r}" if r else "—"
-    parts = [
-        f"На колекції `{COLLECTION}` найкращий чанк для запитань за корпусом має подібність "
-        f"{in_s[0]:.3f}–{in_s[1]:.3f}, а для сторонніх тем — {off_s[0]:.3f}–{off_s[1]:.3f}, "
-        f"тобто діапазони не перетинаються, але розрив дуже вузький "
-        f"({a['off_max']:.3f}–{a['in_min']:.3f}), що підтверджує стиснення оцінок e5 у "
-        f"діапазоні 0,7–0,9."
-        if not a["overlap"] else
-        f"На колекції `{COLLECTION}` діапазони подібності для запитань за корпусом "
-        f"({in_s[0]:.3f}–{in_s[1]:.3f}) і сторонніх тем ({off_s[0]:.3f}–{off_s[1]:.3f}) "
-        f"перетинаються, тому одного порога недостатньо.",
-        f"Обрано поріг {thr:.3f} (середина розриву): він відсікає {goff[0]}/{goff[1]} "
-        f"сторонніх запитань без звернення до LLM і помилково не відмовляє жодному з "
-        f"{gin[1]} запитань за корпусом ({gin[0]} хибних відмов), хоча запас до "
-        f"найнижчого з них становить лише {a['in_min'] - thr:.3f}.",
-        f"Запитання на близькі теми, відповіді на які в документах немає, мають оцінки "
-        f"{near_s[0]:.3f}–{near_s[1]:.3f} — всередині діапазону релевантних запитань, тому поріг "
-        f"їх не зупиняє ({gnear[0]}/{gnear[1]}).",
-    ]
-    if c:
-        near = [r for r in c["rows"] if r["kind"] == "near-topic"]
-        ok_near = sum(r["refused"] for r in near)
-        parts.append(
-            f"Їх відхиляє другий захист — системна інструкція: у наскрізній перевірці модель "
-            f"відмовилася у {ok_near}/{len(near)} таких випадках, тому потрібні обидва захисти: "
-            f"поріг дешево відсікає явно сторонні запитання, а промпт — тематично близькі."
-        )
-    else:
-        parts.append("Тому для них потрібен другий захист — інструкція відмови в системному "
-                     "промпті (наскрізну перевірку з LLM не запускали).")
-    parts.append(
-        f"Фільтр за назвою файлу звужує пошук до одного документа і прибирає чанки-«конкуренти» "
-        f"з інших файлів: для q16 ключова фраза піднялася з {rk('q16', None)} на "
-        f"{rk('q16', '06_balanced_diet.txt')}, для q20 — з {rk('q20', None)} на "
-        f"{rk('q20', '01_proteins.txt')} (у межах top-{K_RANK}, але все ще поза top-{K}); "
-        f"«оракульний» фільтр дає Recall@{K} {plain3:.0%} → {oracle3:.0%} і Recall@5 "
-        f"{plain5:.0%} → {oracle5:.0%}, тобто на нашому корпусі виграш невеликий, бо вектори "
-        f"зазвичай і так знаходять правильний файл. Хибна назва файлу повертає лише чанки з "
-        f"цього файлу з нижчими оцінками, а неіснуюча — порожній результат без помилки, тож "
-        f"фільтр корисний, коли користувач знає, у якому документі шукати."
-    )
-    return " ".join(parts)
-
-
 def write_report(a, b, c):
     thr = a["threshold"]
     lines = [
-        "# Крок 6. Фільтрація за метаданими та відмова від відповіді",
+        "# Фільтрація за метаданими та відмова від відповіді",
         "",
         "## Налаштування",
         "",
         f"- Дата: {datetime.now():%Y-%m-%d %H:%M}",
-        f"- Робоча колекція: `{COLLECTION}` (800/120, найкраща за кроком 5); для порівняння "
-        f"в частині A — `{COMPARE}` (600/100)",
+        f"- Робоча колекція: `{COLLECTION}` (800/120); для порівняння в калібруванні "
+        f"порога — `{COMPARE}` (600/100)",
         f"- Модель ембедингів: `{rag.EMBED_MODEL_NAME}`; LLM: `{rag.MODEL}`; k = {K}",
         f"- Поріг подібності: `SCORE_THRESHOLD = {rag.SCORE_THRESHOLD}` у `rag.py`",
         "- score = 1 − косинусна відстань найкращого (top-1) чанка",
-        "- Зміни в `rag.py`: `search(..., source=None)` → `where={\"source\": source}`; "
+        "- `rag.py`: `search(..., source=None)` → `where={\"source\": source}`; "
         "`answer(..., source=None, threshold=SCORE_THRESHOLD)` повертає `REFUSAL` без "
         "виклику LLM, якщо нічого не знайдено або найкращий score < порога "
         "(`threshold=None` вимикає перевірку)",
         "",
-        "## Частина A. Калібрування порога",
+        "## Калібрування порога",
         "",
         f"| Група | Запитання | score `{COLLECTION}` | score `{COMPARE}` | < порога ({thr:.3f})? |",
         "|---|---|---|---|---|",
@@ -348,13 +294,9 @@ def write_report(a, b, c):
         f"- Лише порогом: хибних відмов для запитань за корпусом — {gin[0]}/{gin[1]}; "
         f"правильно відхилено сторонніх — {goff[0]}/{goff[1]}; близьких тем — "
         f"{gnear[0]}/{gnear[1]}.",
-        "- Запитання на близькі теми лежать усередині діапазону релевантних, тому поріг їх не "
-        "відсікає — для них потрібна інструкція відмови в системному промпті.",
-        f"- Запас дуже малий ({a['in_min'] - thr:.3f} до найнижчого запитання за корпусом), тож "
-        "поріг підібрано під цей корпус і цей набір запитань; при зміні корпусу або моделі його "
-        "треба калібрувати заново.",
+        f"- Різниця між min(за корпусом) і порогом: {a['in_min'] - thr:.3f}.",
         "",
-        f"## Частина B. Фільтр за назвою файлу (`{COLLECTION}`, top-{K})",
+        f"## Фільтр за назвою файлу (`{COLLECTION}`, top-{K})",
         "",
         f"| id | Фільтр source | Випадок | Ключова фраза | Ранг у top-{K} | Ранг у top-{K_RANK} | "
         f"Знайдено чанків (k={K}) | Результати top-{K} (файл#чанк score) |",
@@ -369,15 +311,14 @@ def write_report(a, b, c):
     lines += [
         "",
         f"Recall на всіх TESTS ({len(TESTS)}) з «оракульним» фільтром "
-        "(source = файл, у якому, за розміткою, є відповідь; це верхня межа, а не реальний "
-        "сценарій — у реальному використанні файл обирає користувач):",
+        "(source = файл, у якому, за розміткою тестового набору, є відповідь):",
         "",
         "| Колекція | k | Без фільтра | Oracle-фільтр |",
         "|---|---|---|---|",
     ]
     for (coll, k), (plain, filt) in b["oracle"].items():
         lines.append(f"| `{coll}` | {k} | {plain:.0%} | {filt:.0%} |")
-    lines += ["", "## Частина C. Наскрізна перевірка відмови (з LLM)", ""]
+    lines += ["", "## Наскрізна перевірка відмови (з LLM)", ""]
     if c:
         lines += [
             f"Запуск: {c['date']}; викликів LLM: **{c['llm_calls']}**. «Шлях» — хто сформував "
@@ -408,11 +349,11 @@ def write_report(a, b, c):
             "«Очікувано?»: для сторонніх і близьких тем — є відмова; для запитань за "
             "корпусом — немає відмови і ключова фраза (з нормалізацією тире/пробілів) є у відповіді.",
             "",
-            "Сирі результати цієї частини: `results/step6_llm_results.json`.",
+            "Сирі результати: `results/refusal_llm_results.json`.",
         ]
     else:
-        lines.append("Не запускалася (`--no-llm`, попередніх результатів немає).")
-    lines += ["", "## Висновок", "", conclusion(a, b, c), ""]
+        lines.append("Не запускалася (`--no-llm`, збережених результатів немає).")
+    lines.append("")
     os.makedirs(os.path.dirname(RESULTS_PATH), exist_ok=True)
     with open(RESULTS_PATH, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -422,18 +363,18 @@ def write_report(a, b, c):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--no-llm", action="store_true",
-                        help="skip Part C (reuse its previous results if present)")
+                        help="skip the end-to-end LLM check (reuse saved results if present)")
     args = parser.parse_args()
 
-    a = part_a()
-    b = part_b()
+    a = calibrate_threshold()
+    b = metadata_filter()
     if args.no_llm:
-        c = load_previous_part_c()
-        print("\nЧастину C пропущено (--no-llm)"
-              + ("; використано попередні результати" if c else ""))
+        c = load_llm_results()
+        print("\nПеревірку з LLM пропущено (--no-llm)"
+              + ("; використано збережені результати" if c else ""))
     else:
-        c = part_c()
-        save_part_c(c)
+        c = refusal_with_llm()
+        save_llm_results(c)
     write_report(a, b, c)
 
 

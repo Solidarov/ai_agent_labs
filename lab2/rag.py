@@ -1,4 +1,4 @@
-"""Core RAG library for lab 2 ("Основи здорового харчування").
+"""Core RAG library for the "Основи здорового харчування" document corpus.
 
 The system works in two phases:
 1. Indexing: read documents from docs/, split them into overlapping chunks,
@@ -46,8 +46,8 @@ SYSTEM = (
 REFUSAL = "У наданих документах немає інформації."
 
 # Minimal cosine similarity of the best chunk for the question to be answered.
-# Calibrated in step 6 for the "docs_800" collection (multilingual-e5-small):
-# see step6_filter_refusal.py and results/step6_filter_refusal.md.
+# Calibrated for the "docs_800" collection (multilingual-e5-small):
+# see filter_refusal_experiment.py and results/filter_refusal.md.
 SCORE_THRESHOLD = 0.794
 
 # Collection the threshold was calibrated on (800-char chunks); used by the chat.

@@ -1,4 +1,4 @@
-"""Step 7: lexical BM25 search, hybrid search (vector + BM25 via RRF) and
+"""Lexical BM25 search, hybrid search (vector + BM25 via RRF) and
 comparison of vector / BM25 / hybrid by Recall@3 and MRR@10.
 
 Methods (all on the same Chroma collection, default docs_800):
@@ -8,11 +8,11 @@ Methods (all on the same Chroma collection, default docs_800):
     hybrid        -- rag.search_hybrid: top-20 vector + top-20 BM25 fused by RRF
     hybrid stem   -- the same with BM25 on stemmed tokens (best n by BM25 MRR)
 
-The secondary run on "docs" (600/100) is a robustness check. No LLM calls.
+The same metrics are also computed on "docs" (600/100). No LLM calls.
 
 Run from the repo root or from lab2/:
-    .venv/bin/python lab2/step7_hybrid.py [--collection docs_800]
-Results are saved to lab2/results/step7_hybrid.md.
+    .venv/bin/python lab2/hybrid_search_experiment.py [--collection docs_800]
+Results are saved to lab2/results/hybrid_search.md.
 """
 
 import argparse
@@ -31,7 +31,7 @@ K_EVAL = 10  # ranks are recorded within top-10: MRR@10, Recall@1/3/5
 STEMS = (5, 6)
 CANDIDATES = 20
 SECONDARY = "docs"
-RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "step7_hybrid.md")
+RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "hybrid_search.md")
 
 
 def make_methods(collection, best_n):
@@ -58,7 +58,7 @@ def make_methods(collection, best_n):
 
 def run_method(search_fn):
     rows = evaluate(TESTS, search_fn, k=K_EVAL)
-    # Official numbers via the PDF-style loops must agree with the rows.
+    # Recall@3 / MRR via the recall_at_k / mrr loops must agree with the rows.
     assert abs(recall_at_k(TESTS, search_fn, k=K) - recall_from_rows(rows, K)) < 1e-9
     assert abs(mrr(TESTS, search_fn, k=K_EVAL) - mrr_from_rows(rows)) < 1e-9
     by_type = {}
@@ -185,59 +185,13 @@ def rrf_demo(collection, qid, top=5):
     return lines
 
 
-def conclusion(res, best_n, sec):
-    """Ukrainian conclusion built from the measured numbers (see the tables)."""
-    v, b, h = res["vector"], res["bm25"], res["hybrid"]
-    bs, hs = res[f"bm25_s{best_n}"], res["hybrid_s"]
-    rows = lambda key, qid: fmt_rank(res[key]["rows"][qid])  # noqa: E731
-
-    def typ(r, t, i):
-        return r["by_type"][t][i]
-
-    ranking = sorted(("vector", "bm25", "hybrid"), key=lambda k: (-res[k]["r3"], -res[k]["mrr"]))
-    best = res[ranking[0]]
-    lost = [t["id"] for t in TESTS if (h["rows"][t["id"]]["rank"] or 99) > (v["rows"][t["id"]]["rank"] or 99)]
-    won = [t["id"] for t in TESTS if (h["rows"][t["id"]]["rank"] or 99) < (v["rows"][t["id"]]["rank"] or 99)]
-    return (
-        f"На робочій колекції `docs_800` найкращим виявився {best['label']} пошук: "
-        f"векторний — Recall@3 {pct(v['r3'])}, MRR@10 {v['mrr']:.3f}; BM25 — {pct(b['r3'])}, "
-        f"{b['mrr']:.3f}; гібридний — {pct(h['r3'])}, {h['mrr']:.3f}. "
-        f"BM25 добре працює лише на exact-запитаннях з іменами, числами й термінами "
-        f"(R@3 {pct(typ(b, 'exact', 0))}, MRR {typ(b, 'exact', 1):.3f}), але векторний пошук "
-        f"на нашому корпусі там не гірший (R@3 {pct(typ(v, 'exact', 0))}, MRR "
-        f"{typ(v, 'exact', 1):.3f}), а на перефразованих запитаннях BM25 сильно поступається "
-        f"(R@3 {pct(typ(b, 'paraphrase', 0))} проти {pct(typ(v, 'paraphrase', 0))}, MRR "
-        f"{typ(b, 'paraphrase', 1):.3f} проти {typ(v, 'paraphrase', 1):.3f}), бо в запитанні "
-        f"інші слова, ніж у тексті. "
-        f"Гібрид через RRF виграв у векторного пошуку лише в {len(won)} запитаннях "
-        f"({', '.join(won) or '—'}; напр. q20 `4 ккал`: {rows('vector', 'q20')} → "
-        f"{rows('hybrid', 'q20')}), але програв у {len(lost)} ({', '.join(lost) or '—'}): "
-        f"коли BM25 не має потрібного чанка серед своїх top-{CANDIDATES} (q04, q10), чанки, присутні в обох списках, "
-        f"набирають більший RRF-score, ніж векторний top-1, і відсувають його на позиції "
-        f"{rows('hybrid', 'q04')} та {rows('hybrid', 'q10')}. "
-        f"Усічення закінчень до {best_n} літер частково долає морфологію: на exact-запитаннях "
-        f"MRR BM25 зростає з {typ(b, 'exact', 1):.3f} до {typ(bs, 'exact', 1):.3f}, на `docs` "
-        f"загальний MRR BM25 — з {sec['bm25']['mrr']:.3f} до "
-        f"{sec[f'bm25_s{best_n}']['mrr']:.3f}, проте на `docs_800` в цілому воно не допомагає "
-        f"({b['mrr']:.3f} → {bs['mrr']:.3f}; гібрид {h['mrr']:.3f} → {hs['mrr']:.3f}), бо "
-        f"короткі основи додають випадкових збігів на перефразованих запитаннях. "
-        f"На `docs` (600) висновок той самий: векторний {pct(sec['vector']['r3'])} / "
-        f"{sec['vector']['mrr']:.3f} проти гібридного {pct(sec['hybrid']['r3'])} / "
-        f"{sec['hybrid']['mrr']:.3f}. "
-        f"Тому для чат-застосунку (крок 8) обрано векторний пошук по `docs_800` з k = 3 і "
-        f"порогом відмови {rag.SCORE_THRESHOLD}; гібрид (без усічення, top-{CANDIDATES} "
-        f"кандидатів) залишено як опцію — він корисний для точних числових термінів, але на "
-        f"нашому невеликому корпусі з якісною моделлю ембедингів загальної переваги не дає."
-    )
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--collection", default="docs_800")
     args = ap.parse_args()
     coll = args.collection
     n_chunks = rag.get_collection(coll).count()
-    assert n_chunks > 0, f"колекція {coll} порожня — спершу запустіть крок 5"
+    assert n_chunks > 0, f"колекція {coll} порожня — спершу запустіть chunk_size_experiment.py"
 
     res, best_n = run_all(coll)
     sec, sec_n = run_all(SECONDARY) if coll != SECONDARY else (None, None)
@@ -284,15 +238,15 @@ def main():
         print("\n".join(detail_table(sec)))
 
     lines = [
-        "# Крок 7. Гібридний пошук: BM25 + векторний (RRF)",
+        "# Гібридний пошук: BM25 + векторний (RRF)",
         "",
         "## Налаштування",
         "",
         f"- Дата: {datetime.now():%Y-%m-%d %H:%M}",
-        f"- Робоча колекція: `{coll}` ({n_chunks} чанків); перевірка стійкості — `{SECONDARY}` "
+        f"- Робоча колекція: `{coll}` ({n_chunks} чанків); додатково — `{SECONDARY}` "
         f"(600/100)",
         f"- Тестовий набір: TESTS, {len(TESTS)} запитань (10 paraphrase + 10 exact), "
-        "без змін; LLM не викликається",
+        "LLM не викликається",
         "- Влучання: ключова фраза міститься в чанку (`contains_phrase`)",
         f"- Ранги записано в межах top-{K_EVAL}: **MRR@{K_EVAL}** = середнє 1/ранг першого чанка "
         f"з ключовою фразою (0, якщо його немає в top-{K_EVAL}); Recall@1/3/5 — з тих самих рангів "
@@ -311,7 +265,7 @@ def main():
         "",
         *main_table(res),
         "",
-        "*(дод.)* — додаткові варіанти з усіченням закінчень (не входять до трьох обов'язкових).",
+        "*(дод.)* — додаткові варіанти з усіченням закінчень.",
         "",
         "## Детальні метрики",
         "",
@@ -353,7 +307,7 @@ def main():
     ]
     if sec:
         lines += [
-            f"## Перевірка стійкості: колекція `{SECONDARY}` (600/100)",
+            f"## Метрики на колекції `{SECONDARY}` (600/100)",
             "",
             f"Найкраще n для усічення на `{SECONDARY}`: {sec_n}.",
             "",
@@ -361,17 +315,13 @@ def main():
             "",
         ]
     lines += [
-        "## Примітка щодо відмови (крок 6)",
+        "## Поріг відмови для гібридного пошуку",
         "",
-        "RRF-score гібрида (порядку 1/61 + 1/61 ≈ 0.033) не можна порівнювати з косинусною "
-        f"подібністю, тому поріг `SCORE_THRESHOLD = {rag.SCORE_THRESHOLD}` з кроку 6 треба "
-        "застосовувати до найкращої векторної подібності серед знайдених чанків "
+        "RRF-score гібрида (порядку 1/61 + 1/61 ≈ 0.033) і косинусна подібність мають різні "
+        f"шкали, тому `answer(..., method=\"hybrid\")` порівнює поріг `SCORE_THRESHOLD = "
+        f"{rag.SCORE_THRESHOLD}` з найкращою векторною подібністю серед знайдених чанків "
         "(`vector_score`, який `search_hybrid` обчислює для кожного чанка, навіть якщо той "
-        "прийшов лише з BM25), а не до RRF-score.",
-        "",
-        "## Висновок",
-        "",
-        conclusion(res, best_n, sec) if sec else "",
+        "прийшов лише з BM25), а не з RRF-score.",
         "",
     ]
     os.makedirs(os.path.dirname(RESULTS_PATH), exist_ok=True)

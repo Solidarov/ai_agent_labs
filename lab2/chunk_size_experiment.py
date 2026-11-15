@@ -1,12 +1,12 @@
-"""Step 5: compare retrieval quality (Recall@3) for chunk sizes 300 and 800.
+"""Compare retrieval quality (Recall@3) for chunk sizes 300 and 800.
 
 Each chunk size gets its own Chroma collection (docs_300, docs_800), so chunks
 of different sizes never mix. The existing 600/100 collection "docs" is shown
 as a reference column only. No LLM calls are made.
 
 Run from the repo root or from lab2/:
-    .venv/bin/python lab2/step5_chunk_size.py
-Results are saved to lab2/results/step5_chunk_size.md.
+    .venv/bin/python lab2/chunk_size_experiment.py
+Results are saved to lab2/results/chunk_size.md.
 """
 
 import os
@@ -29,7 +29,7 @@ CONFIGS = [
     (600, 100, "docs", True),
     (800, 120, "docs_800", False),
 ]
-RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "step5_chunk_size.md")
+RESULTS_PATH = os.path.join(rag.LAB_DIR, "results", "chunk_size.md")
 
 
 def label(size, overlap, ref):
@@ -64,7 +64,7 @@ def run_config(size, overlap, collection, ref):
     rows = evaluate(TESTS, search_fn, k=K_MAX)
     base_rows = [r for r in rows if r["id"] in {t["id"] for t in BASE_TESTS}]
 
-    # Official number via the PDF-style loop; must agree with the ranks.
+    # Recall@3 via the recall_at_k loop; must agree with the ranks.
     r3_base = recall_at_k(BASE_TESTS, search_fn, k=K)
     r3_all = recall_at_k(TESTS, search_fn, k=K)
     assert abs(r3_base - recall_from_rows(base_rows, K)) < 1e-9
@@ -99,39 +99,6 @@ def pct(x):
 
 def fmt_rank(row):
     return f"r{row['rank']}" if row["rank"] else "—"
-
-
-def conclusion(by_size):
-    """Ukrainian conclusion built from the measured numbers (see results table)."""
-    s, m, b = by_size[300], by_size[600], by_size[800]
-    nb = len(BASE_TESTS)
-    na = len(TESTS)
-    return (
-        f"На базовому наборі Recall@3 становить {pct(s['r3_base'])} для чанків 300 "
-        f"({round(s['r3_base'] * nb)}/{nb}) і {pct(b['r3_base'])} для 800 "
-        f"({round(b['r3_base'] * nb)}/{nb}); на всіх {na} запитаннях — "
-        f"{pct(s['r3_all'])} проти {pct(b['r3_all'])}, тобто більші чанки дали дещо "
-        f"вищу повноту пошуку (еталон 600: {pct(m['r3_base'])} / {pct(m['r3_all'])}). "
-        f"Дрібні чанки (300 симв., {s['chunks']} шт.) більш сфокусовані: у кількох запитаннях "
-        f"вони ставлять потрібний фрагмент вище (q01 r{s['rows']['q01']['rank']} проти "
-        f"r{b['rows']['q01']['rank']}, q19 r{s['rows']['q19']['rank']} проти "
-        f"r{b['rows']['q19']['rank']}), і лише вони знайшли `4 ккал` "
-        f"(q20, r{s['rows']['q20']['rank']}), "
-        f"однак ключовий факт може відокремитися від контексту запитання: у q04 чанк про "
-        f"моряків без свіжих овочів і фруктів знайдено першим, а слово «цингу» потрапило "
-        f"вже в наступний чанк, тому запит промахнувся. "
-        f"Великі чанки (800 симв., {b['chunks']} шт.) зберігають факт разом із його "
-        f"оточенням (q04 r{b['rows']['q04']['rank']}, q16 r{b['rows']['q16']['rank']}), "
-        f"але моделі передається в середньому {b['ctx3']:.0f} символів контексту проти "
-        f"{s['ctx3']:.0f} — приблизно в {b['ctx3'] / s['ctx3']:.1f} раза більше тексту, "
-        f"з якого значна частина є шумом для конкретного запитання. "
-        f"Обмеження e5-small у 512 токенів не порушується: найдовший чанк на 800 символів "
-        f"має {b['tok_max']} токенів разом із префіксом `passage: `, тож обрізання ембедингів "
-        f"не відбувається. Отже, зі зростанням розміру чанка повнота пошуку на нашому корпусі "
-        f"дещо зростає, а обсяг контексту — майже пропорційно розміру; різниця в 1 запитання "
-        f"на наборі з 10–20 запитань невелика, тому розмір 600–800 символів є розумним "
-        f"компромісом між повнотою та обсягом контексту."
-    )
 
 
 def main():
@@ -179,7 +146,7 @@ def main():
     print("\nТокени (з префіксом 'passage: '):\n" + "\n".join(tokens))
 
     lines = [
-        "# Крок 5. Порівняння розмірів чанка (Recall@3)",
+        "# Порівняння розмірів чанка (Recall@3)",
         "",
         "## Налаштування",
         "",
@@ -189,11 +156,11 @@ def main():
         f"- k = {K}; ранги записано в межах top-{K_MAX} (для Recall@1 / Recall@5)",
         "- Конфігурації (розмір/перекриття → колекція): "
         + "; ".join(f"{r['size']}/{r['overlap']} → `{r['collection']}`"
-                    + (" (еталон з кроку 3, не перебудовувалась)" if r["ref"] else "")
+                    + (" (еталон, створюється `demo_qa.py`; цей скрипт її не перебудовує)" if r["ref"] else "")
                     for r in results),
         "- Перекриття для 300 та 800 — 15% від розміру чанка",
-        f"- Тестові набори: BASE_TESTS ({len(BASE_TESTS)} запитань, офіційний результат "
-        f"достатнього рівня) та усі TESTS ({len(TESTS)} запитань)",
+        f"- Тестові набори: BASE_TESTS ({len(BASE_TESTS)} запитань) та усі TESTS "
+        f"({len(TESTS)} запитань)",
         "- Влучання: ключова фраза міститься хоча б в одному з top-k чанків "
         "(`contains_phrase`); LLM не викликається",
         "- «Сер. контекст @3» — середня за запитаннями сума довжин трьох знайдених "
@@ -219,10 +186,6 @@ def main():
         "(з префіксом `passage: ` та службовими токенами):",
         "",
         *tokens,
-        "",
-        "## Висновок",
-        "",
-        conclusion(by_size),
         "",
     ]
     os.makedirs(os.path.dirname(RESULTS_PATH), exist_ok=True)
