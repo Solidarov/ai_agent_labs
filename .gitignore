@@ -229,3 +229,6 @@ __marimo__/
 
 # Chroma vector DB (lab 2)
 rag_db/
+
+# Agent long-term memory (lab 4)
+lab4/memory.json
